@@ -17,18 +17,17 @@ const INICIAL = {
   ancho: "",
   alto: "", // altura máxima
   altoMin: "", // altura mínima (opcional)
-  local: "", // "" = sin seleccionar (las listas principales empiezan en «Seleccionar…»)
+  local: locales[0].nombre,
   calor: "medio", // calor de la zona: "bajo" | "medio" | "alto" = mínimo, media o máximo del rango de renovaciones (por defecto la media)
-  contaminante: "", // ver data/contaminantes.json: multiplica las renovaciones por hora
+  contaminante: "ninguno", // ver data/contaminantes.json: multiplica las renovaciones por hora
   personas: "", // cantidad aproximada de personas (opcional)
-  entradaAire: "", // "si" | "no"
+  entradaAire: "si", // "si" | "no"
   renovacionesManual: "",
   voltaje: "Cualquiera",
   linea: "todas", // "industrial" | "domestica" | "todas"
-  montaje: "cualquiera", // tipo de ventilador: "cualquiera" | "pared" | "piso" | "techo"
   cobertura: 100, // % del caudal requerido a cubrir (65 a 125); 100 = caudal calculado con 80 % de rendimiento
-  // Personas en el local (define el límite de ruido). Se sugiere según el tipo de local (campo "personas" de locales.json).
-  ruido: "",
+  // Personas en el local (define el límite de ruido). Por defecto, según el tipo de local (campo "personas" de locales.json).
+  ruido: locales[0].personas ?? "libre",
   ruidoPersonalizado: "",
   funcion: "cualquiera",
 };
@@ -70,9 +69,7 @@ export default function App() {
           renovaciones,
           voltaje: form.voltaje,
           linea: form.linea,
-          montaje: form.montaje,
           preferirLinea,
-        usarCobertura: "domesticos", // cobertura en m² de la ficha: solo domésticos (los industriales aún no tienen todos el dato)
           eficiencia: RENDIMIENTO_VENTILADOR,
           margen: form.cobertura / 100,
           personas,
@@ -84,32 +81,24 @@ export default function App() {
         }),
     [form, renovaciones, nivelRuidoMax, preferirLinea, personas, local]
   );
-  // Datos obligatorios que faltan: sin ellos no se calcula.
-  const faltan = [];
-  if (![entrada.largo, entrada.ancho, entrada.alto].every((n) => Number.isFinite(n) && n > 0)) faltan.push("Largo, ancho y altura");
-  if (!form.local) faltan.push("Tipo de local");
-  if (!form.contaminante) faltan.push("Contaminantes");
-  if (!form.entradaAire) faltan.push("Entrada de aire");
-  if (!form.ruido) faltan.push("Personas en el local");
-  const completo = faltan.length === 0;
-
-  const resultado = useMemo(() => (completo ? calcular(entrada, ventiladores) : null), [entrada, completo]);
+  const resultado = useMemo(() => calcular(entrada, ventiladores), [entrada]);
   // Si ningún modelo cumple todos los filtros juntos, qué cambio daría una recomendación.
   const sugerencias = useMemo(
     () => (resultado && resultado.opciones.length === 0 ? diagnosticarSinOpciones(entrada, ventiladores) : []),
     [resultado, entrada]
   );
 
-  // La página baja sola al resultado cuando se completa la última parte del formulario: todos los datos
-  // obligatorios y, si hay personas, la cantidad de personas. Espera 1,2 s sin cambios para no interrumpir
-  // mientras se escribe, y lo hace una sola vez: vuelve a activarse si algún dato queda incompleto (por ejemplo, con Limpiar).
+  // Al completar las medidas del local (largo, ancho y altura), la página baja sola al resultado.
+  // Espera 1,2 s sin cambios para no interrumpir mientras se escribe, y lo hace una sola vez:
+  // vuelve a activarse solo si las medidas quedan incompletas (por ejemplo, con Limpiar).
   const resultadoRef = useRef(null);
   const yaBajo = useRef(false);
-  const hayPersonas = form.ruido !== "" && form.ruido !== "libre";
-  const listo = resultado != null && (!hayPersonas || (Number.isFinite(personas) && personas > 0));
+  const medidasCompletas = resultado != null;
   useEffect(() => {
-    if (!resultado) yaBajo.current = false;
-    if (!listo) return undefined;
+    if (!medidasCompletas) {
+      yaBajo.current = false;
+      return undefined;
+    }
     if (yaBajo.current) return undefined;
     const espera = setTimeout(() => {
       yaBajo.current = true;
@@ -117,7 +106,7 @@ export default function App() {
       resultadoRef.current?.scrollIntoView({ behavior: reducir ? "auto" : "smooth", block: "start" });
     }, 1200);
     return () => clearTimeout(espera);
-  }, [listo, resultado, form.largo, form.ancho, form.alto, form.personas]);
+  }, [medidasCompletas, form.largo, form.ancho, form.alto]);
 
   return (
     <>
@@ -148,7 +137,6 @@ export default function App() {
               entradaAire={form.entradaAire === "si"}
               voltajeElegido={form.voltaje}
               sugerencias={sugerencias}
-              faltan={faltan}
             />
             </div>
           </div>
@@ -157,8 +145,7 @@ export default function App() {
             Unidades = (caudal requerido × caudal a cubrir) ÷ (CFM de catálogo × 80 % de rendimiento), redondeado hacia arriba. Con personas se suma el
             aire de ventilación por ocupante (ASHRAE 62.1) y con contaminantes se multiplican las renovaciones. Las renovaciones por tipo
             de local son valores de referencia (DIN 1946); el calor de la zona elige el mínimo, la media (por defecto) o el máximo del rango. Se recomienda la opción con menos unidades; si da más de 30 % de aire de más, se
-            elige una más ajustada (máximo 1 unidad más por lado y hasta 50 % más de consumo). En domésticos, la cantidad también cubre el área del piso
-            según la ficha, y con personas se recomienda al menos 1 ventilador por cada 10.
+            elige una más ajustada (máximo 1 unidad más por lado y hasta 50 % más de consumo).
           </p>
         </section>
 
